@@ -4,21 +4,12 @@ import { UserInfo } from '../models/auth.model';
 const PREFIX = 'xamasafe_';
 
 const KEYS = {
-  ACCESS_TOKEN: `${PREFIX}access_token`,
   REFRESH_TOKEN: `${PREFIX}refresh_token`,
   USER: `${PREFIX}user`,
 } as const;
 
 @Injectable({ providedIn: 'root' })
 export class StorageService {
-
-  getAccessToken(): string | null {
-    return localStorage.getItem(KEYS.ACCESS_TOKEN);
-  }
-
-  setAccessToken(token: string): void {
-    localStorage.setItem(KEYS.ACCESS_TOKEN, token);
-  }
 
   getRefreshToken(): string | null {
     return localStorage.getItem(KEYS.REFRESH_TOKEN);
@@ -43,12 +34,11 @@ export class StorageService {
   }
 
   clearAuthData(): void {
-    localStorage.removeItem(KEYS.ACCESS_TOKEN);
     localStorage.removeItem(KEYS.REFRESH_TOKEN);
     localStorage.removeItem(KEYS.USER);
   }
 
-  hasTokens(): boolean {
-    return !!this.getAccessToken() && !!this.getRefreshToken();
+  hasRefreshToken(): boolean {
+    return !!this.getRefreshToken();
   }
 }

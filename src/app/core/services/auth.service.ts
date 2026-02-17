@@ -1,7 +1,7 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { BehaviorSubject, Observable, tap, catchError, throwError } from 'rxjs';
+import { Observable, tap, catchError, throwError } from 'rxjs';
 import { StorageService } from './storage.service';
 import {
   AuthTokens,
@@ -11,6 +11,7 @@ import {
   RefreshTokenRequest,
   UserInfo,
 } from '../models/auth.model';
+import { RegisterRequest } from '../models/register-request.model';
 import { environment } from '../../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -19,11 +20,18 @@ export class AuthService {
   private readonly router = inject(Router);
   private readonly storage = inject(StorageService);
 
-  private readonly isAuthenticatedSubject = new BehaviorSubject<boolean>(this.storage.hasTokens());
-  private readonly currentUserSubject = new BehaviorSubject<UserInfo | null>(this.storage.getUser());
+  // Access token lives ONLY in memory (signal) — never in localStorage
+  private readonly accessTokenSignal = signal<string | null>(null);
 
-  readonly isAuthenticated$ = this.isAuthenticatedSubject.asObservable();
-  readonly currentUser$ = this.currentUserSubject.asObservable();
+  readonly currentUser = signal<UserInfo | null>(this.storage.getUser());
+
+  readonly isAuthenticated = computed(
+    () => !!this.accessTokenSignal() && !this.isTokenExpired()
+  );
+
+  constructor() {
+    this.initializeAuth();
+  }
 
   login(credentials: LoginRequest): Observable<LoginResponse> {
     return this.http
@@ -31,7 +39,7 @@ export class AuthService {
       .pipe(tap((response) => this.handleAuthSuccess(response)));
   }
 
-  register(credentials: LoginRequest): Observable<LoginResponse> {
+  register(credentials: RegisterRequest): Observable<LoginResponse> {
     return this.http
       .post<LoginResponse>(`${environment.apiUrl}/auth/register`, credentials)
       .pipe(tap((response) => this.handleAuthSuccess(response)));
@@ -49,7 +57,7 @@ export class AuthService {
       .post<AuthTokens>(`${environment.apiUrl}/auth/refresh`, body)
       .pipe(
         tap((tokens) => {
-          this.storage.setAccessToken(tokens.accessToken);
+          this.accessTokenSignal.set(tokens.accessToken);
           this.storage.setRefreshToken(tokens.refreshToken);
         }),
         catchError((error) => {
@@ -60,18 +68,18 @@ export class AuthService {
   }
 
   logout(): void {
+    this.accessTokenSignal.set(null);
+    this.currentUser.set(null);
     this.storage.clearAuthData();
-    this.isAuthenticatedSubject.next(false);
-    this.currentUserSubject.next(null);
     this.router.navigate(['/signin']);
   }
 
   getAccessToken(): string | null {
-    return this.storage.getAccessToken();
+    return this.accessTokenSignal();
   }
 
   isTokenExpired(): boolean {
-    const token = this.storage.getAccessToken();
+    const token = this.accessTokenSignal();
     if (!token) return true;
 
     try {
@@ -84,10 +92,19 @@ export class AuthService {
   }
 
   private handleAuthSuccess(response: LoginResponse): void {
-    this.storage.setAccessToken(response.tokens.accessToken);
+    this.accessTokenSignal.set(response.tokens.accessToken);
     this.storage.setRefreshToken(response.tokens.refreshToken);
     this.storage.setUser(response.user);
-    this.isAuthenticatedSubject.next(true);
-    this.currentUserSubject.next(response.user);
+    this.currentUser.set(response.user);
+  }
+
+  private initializeAuth(): void {
+    if (this.storage.hasRefreshToken()) {
+      this.refreshToken().subscribe({
+        error: () => {
+          // Refresh failed — user stays unauthenticated
+        },
+      });
+    }
   }
 }
